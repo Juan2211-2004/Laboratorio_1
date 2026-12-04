@@ -46,17 +46,23 @@ async function ensureSchema() {
   console.log("Esquema de la base de datos verificado");
 }
 
-// Crea el usuario de demostración si se definió en .env y aún no existe.
+// Crea el usuario de demostración definido en .env, o actualiza su contraseña
+// si ya existe, para que DEMO_PASSWORD siempre sea la contraseña vigente.
 async function ensureDemoUser() {
   const { email, password, name } = config.demoUser;
-  if (!email || !password) return;
+  if (!email || !password) {
+    console.log("Sin usuario de demostración: faltan DEMO_EMAIL o DEMO_PASSWORD");
+    return;
+  }
   const passwordHash = await hashPassword(password);
-  const { rowCount } = await pool.query(
+  const { rows } = await pool.query(
     `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
-     ON CONFLICT (email) DO NOTHING`,
+     ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash
+     RETURNING (xmax = 0) AS created`,
     [email, name, passwordHash]
   );
-  if (rowCount) console.log(`Usuario de demostración creado: ${email}`);
+  const action = rows[0].created ? "creado" : "actualizado";
+  console.log(`Usuario de demostración ${action}: ${email}`);
 }
 
 async function start() {
