@@ -4,6 +4,8 @@
 
 Plataforma para organizar tareas, evaluaciones, exposiciones y proyectos por materia.
 
+**Aplicación en línea:** https://academichub-pwcv.onrender.com (Render, plan gratuito: la primera visita puede tardar cerca de un minuto).
+
 | Capa | Tecnología | Carpeta |
 |---|---|---|
 | Frontend | HTML, CSS, JavaScript servido con Nginx | `frontend/`, `nginx/` |
