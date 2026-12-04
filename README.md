@@ -40,11 +40,13 @@ docker compose exec db psql -U academichub -d academichub   # consola SQL
 
 ## Desplegar en Render
 
-El archivo `render.yaml` crea en Render una base de datos PostgreSQL y un servicio web con la API y el frontend juntos (`Dockerfile.render`).
+El archivo `render.yaml` crea en Render una base de datos PostgreSQL y un servicio web con la API y el frontend juntos (`Dockerfile` de la raíz).
 
 1. En [Render](https://dashboard.render.com): **New → Blueprint** y elige este repositorio.
 2. Escribe la contraseña del usuario de demostración en `DEMO_PASSWORD` y pulsa **Apply**.
 3. Al terminar, la aplicación queda en la URL del servicio `academichub` (`https://academichub-xxxx.onrender.com`).
+
+Si prefieres crearlo a mano (**New → Web Service**, runtime Docker), crea antes una base **New → Postgres** y define en el servicio `DATABASE_URL` (la *Internal Database URL* de esa base), `JWT_SECRET`, `DEMO_EMAIL` y `DEMO_PASSWORD`. Health check path: `/api/health`.
 
 Al arrancar, el backend crea las tablas y las materias con `db/init.sql` y luego el usuario de demostración. En el plan gratuito el servicio se duerme tras 15 minutos sin uso (la primera visita tarda cerca de un minuto) y la base de datos gratuita vence a los 30 días.
 
