@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const express = require("express");
 const config = require("./config");
 const { pool, waitForDatabase } = require("./db");
@@ -26,8 +28,23 @@ app.use("/api/auth", authRoutes);
 app.use("/api/subjects", requireAuth, subjectRoutes);
 app.use("/api/activities", requireAuth, activityRoutes);
 
+// En Render (un solo servicio) el backend también sirve el frontend.
+// Con Docker Compose STATIC_DIR no se define y el frontend lo sirve Nginx.
+if (config.staticDir) {
+  app.use(express.static(config.staticDir, { index: "login.html" }));
+  app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(config.staticDir, "login.html")));
+}
+
 app.use(notFound);
 app.use(errorHandler);
+
+// Crea las tablas y las materias si se definió INIT_SQL (init.sql es idempotente).
+// Con Docker Compose no hace falta: PostgreSQL ejecuta init.sql al crear el volumen.
+async function ensureSchema() {
+  if (!config.initSqlPath) return;
+  await pool.query(fs.readFileSync(config.initSqlPath, "utf8"));
+  console.log("Esquema de la base de datos verificado");
+}
 
 // Crea el usuario de demostración si se definió en .env y aún no existe.
 async function ensureDemoUser() {
@@ -44,6 +61,7 @@ async function ensureDemoUser() {
 
 async function start() {
   await waitForDatabase();
+  await ensureSchema();
   await ensureDemoUser();
   const server = app.listen(config.port, () => {
     console.log(`API de AcademicHub escuchando en el puerto ${config.port}`);
