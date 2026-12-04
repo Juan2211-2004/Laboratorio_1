@@ -1,0 +1,104 @@
+# Integración continua de AcademicHub.
+# En cada push y pull request: pruebas unitarias, luego el sistema completo con Docker
+# (PostgreSQL + API + Nginx) y sobre él las pruebas de base de datos, API y navegador.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unitarias:
+    name: Unitarias (backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validación y contraseñas (node:test)
+        working-directory: backend
+        run: npm test
+
+  integracion:
+    name: Integración (Docker)
+    needs: unitarias
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      API_URL: http://localhost:8080
+      E2E_URL: http://localhost:8080
+      JWT_SECRET: secreto-solo-para-ci-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Preparar .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=${JWT_SECRET}|" .env
+
+      - name: Levantar db, backend y frontend
+        run: docker compose up -d --build --wait --wait-timeout 120
+
+      - name: init.sql es idempotente
+        run: docker compose exec -T db psql -v ON_ERROR_STOP=1 -q -U academichub -d academichub < db/init.sql
+
+      - name: Restricciones de la base de datos
+        run: docker compose exec -T db psql -v ON_ERROR_STOP=1 -U academichub -d academichub < tests/db-constraints.sql
+
+      - name: API REST (caja negra)
+        run: node --test --test-reporter=spec tests/api.test.js
+
+      - name: Instalar Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Navegador de punta a punta (E2E)
+        run: node tests/e2e.js
+
+      - name: Logs si algo falla
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Apagar
+        if: always()
+        run: docker compose down -v
+
+  # Entrega continua (CD): solo si todas las pruebas pasan en main, publica las
+  # imágenes Docker del backend y del frontend en GitHub Container Registry.
+  publicar:
+    name: Entrega continua (GHCR)
+    needs: integracion
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nombre del registro en minúsculas
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/academichub" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar backend
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" -t "$IMAGE_PREFIX-backend:${GITHUB_SHA::7}" -t "$IMAGE_PREFIX-backend:latest" backend
+          docker push --all-tags "$IMAGE_PREFIX-backend"
+
+      - name: Construir y publicar frontend
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" -f frontend/Dockerfile -t "$IMAGE_PREFIX-frontend:${GITHUB_SHA::7}" -t "$IMAGE_PREFIX-frontend:latest" .
+          docker push --all-tags "$IMAGE_PREFIX-frontend"
